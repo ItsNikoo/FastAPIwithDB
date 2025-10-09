@@ -1,39 +1,44 @@
 from fastapi import FastAPI, Depends, HTTPException
 
-from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
-from sqlalchemy.orm import DeclarativeBase, Mapped
+from sqlalchemy.orm import Mapped, relationship
 from sqlalchemy.testing.schema import mapped_column
-from sqlalchemy import select
+from sqlalchemy import select, ForeignKey
 
 from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from database import engine, SessionDep, Base
 
 app = FastAPI()
-
-engine = create_async_engine('sqlite+aiosqlite:///warehouse.db')
-
-new_session = async_sessionmaker(engine, expire_on_commit=False)
-
-
-async def get_session():
-    async with new_session() as session:
-        yield session
-
-
-SessionDep = Annotated[AsyncSession, Depends(get_session)]
-
-
-class Base(DeclarativeBase):
-    pass
 
 
 class ProductModel(Base):
     __tablename__ = "products"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    title: Mapped[str]
-    quantity: Mapped[int]
+    name: Mapped[str]
+    description: Mapped[str]
+    unit: Mapped[str]
+    sku: Mapped[str]
+    category_id: Mapped[int] = mapped_column(ForeignKey("categories.id"))
+
+    category: Mapped["CategoryModel"] = relationship(
+        "CategoryModel",
+        back_populates="products"
+    )
+
+
+class CategoryModel(Base):
+    __tablename__ = "categories"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str]
+
+    products: Mapped["ProductModel"] = relationship(
+        "ProductModel",
+        back_populates="category"
+    )
 
 
 @app.post("/setup", tags=["Инициализация БД"])
@@ -45,23 +50,33 @@ async def setup_db():
 
 
 class ProductAddSchema(BaseModel):
-    title: str = Field(min_length=1, max_length=255)
-    quantity: int = Field(ge=0)
+    name: str = Field(min_length=1, max_length=255)
+    description: str = Field(min_length=1, max_length=1000)
+    unit: str = Field(min_length=1, max_length=50)
+    sku: str = Field(min_length=1, max_length=100)
+    category_id: int
 
 
 class ProductSchema(ProductAddSchema):
     id: int
 
+
 class ProductUpdateSchema(BaseModel):
-    title: str  | None = None
-    quantity: int | None = None
+    name: str
+    description: str
+    unit: str
+    sku: str
+    category_id: int
 
 
 @app.post("/products", tags=["POST-запросы"])
 async def create_product(data: ProductAddSchema, session: SessionDep):
     new_product = ProductModel(
-        title=data.title,
-        quantity=data.quantity,
+        name=data.name,
+        description=data.description,
+        unit=data.unit,
+        sku=data.sku,
+        category_id=data.category_id
     )
     session.add(new_product)
     await session.commit()
@@ -84,25 +99,26 @@ async def get_product(id: int, session: SessionDep):
     return product
 
 
-@app.patch("/products/{id}", tags=["PATCH-запросы"], response_model=ProductSchema)
-async def update_product(id: int, data: ProductUpdateSchema, session: SessionDep):
-    product = await session.get(ProductModel, id)
-    if not product:
-        raise HTTPException(status_code=404, detail="Продукт не найден")
-    if data.title is not None:
-        product.title = data.title
-    if data.quantity is not None:
-        product.quantity = data.quantity
-
-    await session.commit()
-    await session.refresh(product)
-    return product
-
-@app.delete("/products/{id}", tags=["DELETE-запросы"])
-async def delete_product(id: int, session: SessionDep):
-    product = await session.get(ProductModel, id)
-    if not product:
-        raise HTTPException(status_code=404, detail="Продукт не найден")
-    await session.delete(product)
-    await session.commit()
-    return {"status": "success"}
+# @app.patch("/products/{id}", tags=["PATCH-запросы"], response_model=ProductSchema)
+# async def update_product(id: int, data: ProductUpdateSchema, session: SessionDep):
+#     product = await session.get(ProductModel, id)
+#     if not product:
+#         raise HTTPException(status_code=404, detail="Продукт не найден")
+#     if data.title is not None:
+#         product.title = data.title
+#     if data.quantity is not None:
+#         product.quantity = data.quantity
+#
+#     await session.commit()
+#     await session.refresh(product)
+#     return product
+#
+#
+# @app.delete("/products/{id}", tags=["DELETE-запросы"])
+# async def delete_product(id: int, session: SessionDep):
+#     product = await session.get(ProductModel, id)
+#     if not product:
+#         raise HTTPException(status_code=404, detail="Продукт не найден")
+#     await session.delete(product)
+#     await session.commit()
+#     return {"status": "success"}
