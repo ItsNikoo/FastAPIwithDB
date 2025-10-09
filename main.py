@@ -1,31 +1,15 @@
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, HTTPException
 
-from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
-from sqlalchemy.orm import DeclarativeBase, Mapped
-from sqlalchemy.testing.schema import mapped_column
+from sqlalchemy.orm import Mapped
 from sqlalchemy import select
+from sqlalchemy.orm import mapped_column
 
-from typing import Annotated
+from database import Base, engine, SessionDep
 
 from pydantic import BaseModel, Field
 
 app = FastAPI()
 
-engine = create_async_engine('sqlite+aiosqlite:///warehouse.db')
-
-new_session = async_sessionmaker(engine, expire_on_commit=False)
-
-
-async def get_session():
-    async with new_session() as session:
-        yield session
-
-
-SessionDep = Annotated[AsyncSession, Depends(get_session)]
-
-
-class Base(DeclarativeBase):
-    pass
 
 
 class ProductModel(Base):
