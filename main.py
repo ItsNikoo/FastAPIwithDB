@@ -1,31 +1,18 @@
 from fastapi import FastAPI, Depends, HTTPException
 
-from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
-from sqlalchemy.orm import DeclarativeBase, Mapped
-from sqlalchemy.testing.schema import mapped_column
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy import select
 
 from typing import Annotated
 
 from pydantic import BaseModel, Field
+from database import Base, get_session, init_db
 
 app = FastAPI()
 
-engine = create_async_engine('sqlite+aiosqlite:///warehouse.db')
-
-new_session = async_sessionmaker(engine, expire_on_commit=False)
-
-
-async def get_session():
-    async with new_session() as session:
-        yield session
-
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
-
-
-class Base(DeclarativeBase):
-    pass
 
 
 class ProductModel(Base):
@@ -38,9 +25,7 @@ class ProductModel(Base):
 
 @app.post("/setup", tags=["Инициализация БД"])
 async def setup_db():
-    async with engine.begin() as connection:
-        await connection.run_sync(Base.metadata.drop_all)
-        await connection.run_sync(Base.metadata.create_all)
+    await init_db()
     return {'status': 'Success'}
 
 
